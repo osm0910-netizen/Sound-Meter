@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1518">
+<title>소음 측정기</title>
+<style>
+  :root{
+    --bg:#0e1518; --glow:#12201c; --panel:#14201f; --panel-2:#1a2826;
+    --border:#243634; --text:#e7efec; --muted:#9fb0ad; --faint:#6b807c;
+    --accent:#3fd08a; --amber:#f5b544; --red:#f0554e; --grid:#22332f;
+    --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 30px rgba(0,0,0,.45);
+    --radius:18px;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans KR","Apple SD Gothic Neo",sans-serif;
+  }
+  @media (prefers-color-scheme: light){
+    :root{
+      --bg:#eef2f1; --glow:#e8f1ee; --panel:#ffffff; --panel-2:#f4f7f6; --border:#dde5e3;
+      --text:#182320; --muted:#5c6b67; --faint:#93a29e; --grid:#e3eae8;
+      --shadow:0 1px 2px rgba(20,40,35,.06), 0 10px 30px rgba(20,40,35,.08);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0e1518; --glow:#12201c; --panel:#14201f; --panel-2:#1a2826; --border:#243634;
+    --text:#e7efec; --muted:#9fb0ad; --faint:#6b807c; --grid:#22332f;
+    --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 30px rgba(0,0,0,.45);
+  }
+  :root[data-theme="light"]{
+    --bg:#eef2f1; --glow:#e8f1ee; --panel:#ffffff; --panel-2:#f4f7f6; --border:#dde5e3;
+    --text:#182320; --muted:#5c6b67; --faint:#93a29e; --grid:#e3eae8;
+    --shadow:0 1px 2px rgba(20,40,35,.06), 0 10px 30px rgba(20,40,35,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);
+    background:radial-gradient(120% 80% at 50% -10%, var(--glow) 0%, var(--bg) 55%);
+    color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;
+    min-height:100vh;padding:20px 16px 40px;}
+  .wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:4px 2px}
+  header h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.01em}
+  header .sub{font-size:12px;color:var(--faint)}
+  .live{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--faint);
+    text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+  .dot.on{background:var(--accent);animation:pulse 1.6s ease-out infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,208,138,.55)}70%{box-shadow:0 0 0 9px rgba(63,208,138,0)}100%{box-shadow:0 0 0 0 rgba(63,208,138,0)}}
+  @media (prefers-reduced-motion:reduce){.dot.on{animation:none}}
+  .card{background:var(--panel);
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--border);
+    border-radius:var(--radius);box-shadow:var(--shadow)}
+  .gauge{padding:18px 18px 20px;display:flex;flex-direction:column;align-items:center}
+  .gauge-wrap{position:relative;width:100%;max-width:340px}
+  .gauge-wrap::before{content:"";display:block;padding-top:62%}
+  .graph-wrap{position:relative;width:100%}
+  .graph-wrap::before{content:"";display:block;padding-top:38.5%}
+  @supports (aspect-ratio:1){
+    .gauge-wrap{aspect-ratio:1/0.62}
+    .graph-wrap{aspect-ratio:2.6/1}
+    .gauge-wrap::before,.graph-wrap::before{display:none}
+  }
+  canvas{display:block}
+  .gauge-wrap canvas,.graph-wrap canvas{position:absolute;top:0;left:0;width:100%;height:100%}
+  .readout{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:4%}
+  .val{font-family:var(--mono);font-size:64px;line-height:.9;font-weight:600;letter-spacing:-.02em;
+    font-variant-numeric:tabular-nums;color:var(--text)}
+  .unit{font-family:var(--mono);font-size:14px;color:var(--muted);margin-top:2px;letter-spacing:.02em}
+  .status{margin-top:12px;font-size:14px;font-weight:650;padding:5px 14px;border-radius:999px;
+    background:rgba(63,208,138,.16);color:var(--accent);
+    border:1px solid rgba(63,208,138,.35);transition:color .25s, background .25s, border-color .25s}
+  .status .ex{font-weight:450;color:var(--muted);margin-left:6px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);
+    border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .stat{background:var(--panel);padding:12px 8px;text-align:center}
+  .stat .k{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600}
+  .stat .v{font-family:var(--mono);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}
+  .graph{padding:10px 12px 12px}
+  .graph .cap{display:flex;justify-content:space-between;font-size:11px;color:var(--faint);padding:2px 4px 8px}
+  .ref{padding:14px 14px 8px}
+  .ref h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint);font-weight:600}
+  .row{display:flex;align-items:center;gap:12px;padding:7px 8px;border-radius:10px;transition:background .2s}
+  .row.active{background:rgba(63,208,138,.12)}
+  .row .band{width:44px;font-family:var(--mono);font-size:13px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+  .row .bar{flex:1;height:8px;border-radius:6px;background:var(--panel-2);overflow:hidden;position:relative}
+  .row .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;display:block}
+  .row .lbl{width:96px;font-size:12.5px;color:var(--text)}
+  .row.active .lbl{font-weight:600}
+  .controls{display:flex;flex-direction:column;gap:14px;padding:16px}
+  .btn-row{display:flex;gap:10px}
+  button{font-family:inherit;font-size:15px;font-weight:600;border-radius:12px;border:1px solid var(--border);
+    padding:13px 16px;cursor:pointer;transition:transform .08s, background .2s, border-color .2s;color:var(--text);background:var(--panel-2);-webkit-appearance:none;appearance:none}
+  button:active{transform:translateY(1px)}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn-main{flex:1;background:var(--accent);color:#04120c;border-color:transparent}
+  .btn-main.stop{background:var(--red);color:#fff}
+  .ctl{display:flex;flex-direction:column;gap:7px}
+  .ctl-head{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted)}
+  .ctl-head b{font-family:var(--mono);color:var(--text);font-weight:600}
+  input[type=range]{width:100%;accent-color:var(--accent);height:24px}
+  .seg{display:flex;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:3px;gap:3px}
+  .seg button{flex:1;padding:8px;font-size:13px;background:transparent;border:none;color:var(--muted);border-radius:8px}
+  .seg button.on{background:var(--accent);color:#04120c}
+  .note{font-size:11.5px;line-height:1.6;color:var(--faint);padding:0 6px;text-align:center}
+  .err{display:none;background:rgba(240,85,78,.12);border:1px solid rgba(240,85,78,.4);
+    color:var(--text);padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.5}
+  .err.show{display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>소음 측정기</h1>
+      <div class="sub">마이크로 주변 소음 레벨을 실시간 측정</div>
+    </div>
+    <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">대기</span></div>
+  </header>
+  <div class="err" id="err"></div>
+  <div class="card gauge">
+    <div class="gauge-wrap">
+      <canvas id="gauge"></canvas>
+      <div class="readout">
+        <div class="val" id="val">—</div>
+        <div class="unit">dB(A) 근사치</div>
+      </div>
+    </div>
+    <div class="status" id="status">측정 대기</div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">최소</div><div class="v" id="sMin">—</div></div>
+    <div class="stat"><div class="k">평균</div><div class="v" id="sAvg">—</div></div>
+    <div class="stat"><div class="k">최대</div><div class="v" id="sMax">—</div></div>
+    <div class="stat"><div class="k">피크</div><div class="v" id="sPeak">—</div></div>
+  </div>
+  <div class="card graph">
+    <div class="cap"><span>실시간 (최근 30초)</span><span id="gRange">30 – 120 dB</span></div>
+    <div class="graph-wrap"><canvas id="hist"></canvas></div>
+  </div>
+  <div class="card ref">
+    <h2>소음 기준표</h2>
+    <div id="refList"></div>
+  </div>
+  <div class="card controls">
+    <div class="btn-row">
+      <button class="btn-main" id="toggle">측정 시작</button>
+      <button id="reset">초기화</button>
+    </div>
+    <div class="ctl">
+      <div class="ctl-head"><span>응답 속도</span></div>
+      <div class="seg" id="speed">
+        <button data-v="fast" class="on">빠름 (Fast)</button>
+        <button data-v="slow">느림 (Slow)</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <div class="ctl-head"><span>보정값 (calibration)</span><b id="calVal">+100 dB</b></div>
+      <input type="range" id="cal" min="70" max="130" step="1" value="100">
+    </div>
+  </div>
+  <p class="note">
+    스마트폰 마이크는 계측용이 아니므로 이 수치는 <b>근사치</b>입니다.<br>
+    정확도를 높이려면 실제 소음계 값에 맞춰 보정값을 조정하세요.
+  </p>
+</div>
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+  function log10(x){ return Math.log10 ? Math.log10(x) : Math.log(x)/Math.LN10; }
+  function rgba(hex,a){ var n=parseInt(hex.slice(1),16); return "rgba("+((n>>16)&255)+","+((n>>8)&255)+","+(n&255)+","+a+")"; }
+
+  var MIN_DB=30, MAX_DB=120;
+  var bands = [
+    {max:30,  color:"#3fd08a", label:"매우 조용", ex:"나뭇잎, 속삭임"},
+    {max:45,  color:"#3fd08a", label:"조용함",   ex:"조용한 도서관"},
+    {max:60,  color:"#7ec96a", label:"보통",     ex:"일상 대화"},
+    {max:70,  color:"#f5b544", label:"약간 시끄러움", ex:"번화가, TV"},
+    {max:85,  color:"#f08a3c", label:"시끄러움", ex:"교통 소음"},
+    {max:100, color:"#f0554e", label:"매우 시끄러움", ex:"지하철, 오토바이"},
+    {max:130, color:"#e0397a", label:"위험",     ex:"콘서트, 공사장"}
+  ];
+  function bandFor(db){ for(var i=0;i<bands.length;i++){ if(db<=bands[i].max) return bands[i]; } return bands[bands.length-1]; }
+
+  var refRows = [
+    {lo:0,hi:30,label:"속삭임",band:20},
+    {lo:30,hi:45,label:"조용한 방",band:38},
+    {lo:45,hi:60,label:"일상 대화",band:55},
+    {lo:60,hi:70,label:"사무실·번화가",band:65},
+    {lo:70,hi:85,label:"교통 소음",band:78},
+    {lo:85,hi:100,label:"지하철·경적",band:92},
+    {lo:100,hi:120,label:"콘서트·공사장",band:110}
+  ];
+  var refList = $("refList");
+  for(var ri=0; ri<refRows.length; ri++){
+    var r=refRows[ri];
+    var c = bandFor(r.band).color;
+    var w = clamp((r.band-MIN_DB)/(MAX_DB-MIN_DB)*100,4,100);
+    var div = document.createElement("div");
+    div.className="row"; div.setAttribute("data-lo",r.lo); div.setAttribute("data-hi",r.hi);
+    div.innerHTML = '<span class="band">'+r.lo+'</span>'+
+      '<span class="bar"><i style="width:'+w+'%;background:'+c+'"></i></span>'+
+      '<span class="lbl">'+r.label+'</span>';
+    refList.appendChild(div);
+  }
+  var refDivs = Array.prototype.slice.call(refList.children);
+
+  function fit(canvas){
+    var dpr = Math.min(window.devicePixelRatio||1, 2.5);
+    var r = canvas.getBoundingClientRect();
+    var w = r.width || canvas.offsetWidth || 300;
+    var h = r.height || canvas.offsetHeight || 180;
+    canvas.width = Math.round(w*dpr);
+    canvas.height = Math.round(h*dpr);
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return {ctx:ctx, w:w, h:h};
+  }
+  var gaugeC = $("gauge"), histC = $("hist");
+  function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+  function drawGauge(db){
+    var o = fit(gaugeC), ctx=o.ctx, w=o.w, h=o.h;
+    ctx.clearRect(0,0,w,h);
+    var cx=w/2, cy=h*0.92, R=Math.min(w/2, h)*0.92;
+    var start=Math.PI, end=2*Math.PI;
+    var frac = clamp((db-MIN_DB)/(MAX_DB-MIN_DB),0,1);
+    ctx.lineWidth=Math.max(10,R*0.11); ctx.lineCap="round";
+    ctx.strokeStyle=css("--grid");
+    ctx.beginPath(); ctx.arc(cx,cy,R,start,end); ctx.stroke();
+    var gridCol = css("--faint");
+    for(var d=MIN_DB; d<=MAX_DB; d+=10){
+      var a = start + (d-MIN_DB)/(MAX_DB-MIN_DB)*Math.PI;
+      var r1=R+R*0.075, r2=R+R*0.14;
+      ctx.strokeStyle=gridCol; ctx.lineWidth=1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1);
+      ctx.lineTo(cx+Math.cos(a)*r2, cy+Math.sin(a)*r2);
+      ctx.stroke();
+      if(d%30===0 || d===MIN_DB){
+        ctx.fillStyle=gridCol; ctx.font="11px "+css("--mono");
+        ctx.textAlign="center"; ctx.textBaseline="middle";
+        var rt=R+R*0.24;
+        ctx.fillText(d, cx+Math.cos(a)*rt, cy+Math.sin(a)*rt);
+      }
+    }
+    if(db>=MIN_DB){
+      var col = bandFor(db).color;
+      ctx.strokeStyle=col; ctx.lineWidth=Math.max(10,R*0.11);
+      ctx.shadowColor=col; ctx.shadowBlur=14;
+      ctx.beginPath(); ctx.arc(cx,cy,R,start,start+frac*Math.PI); ctx.stroke();
+      ctx.shadowBlur=0;
+      var na=start+frac*Math.PI;
+      ctx.fillStyle=col;
+      ctx.beginPath(); ctx.arc(cx+Math.cos(na)*R, cy+Math.sin(na)*R, Math.max(5,R*0.045),0,7); ctx.fill();
+    }
+  }
+
+  var HIST_SECONDS=30;
+  var hist=[];
+  function drawHist(now){
+    var o=fit(histC), ctx=o.ctx, w=o.w, h=o.h;
+    ctx.clearRect(0,0,w,h);
+    ctx.strokeStyle=css("--grid"); ctx.lineWidth=1; ctx.fillStyle=css("--faint");
+    ctx.font="10px "+css("--mono"); ctx.textAlign="left"; ctx.textBaseline="middle";
+    for(var d=MIN_DB; d<=MAX_DB; d+=30){
+      var y = h - (d-MIN_DB)/(MAX_DB-MIN_DB)*h;
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+      if(d>MIN_DB && d<MAX_DB) ctx.fillText(d, 3, y-6);
+    }
+    if(hist.length<2) return;
+    var t0=now-HIST_SECONDS*1000;
+    function xFor(t){ return clamp((t-t0)/(HIST_SECONDS*1000),0,1)*w; }
+    function yFor(dd){ return h-clamp((dd-MIN_DB)/(MAX_DB-MIN_DB),0,1)*h; }
+    ctx.beginPath();
+    var started=false, p;
+    for(var i=0;i<hist.length;i++){ p=hist[i]; if(p.t<t0) continue; var x=xFor(p.t),yy=yFor(p.db); if(!started){ctx.moveTo(x,yy);started=true;} else ctx.lineTo(x,yy); }
+    var last=hist[hist.length-1];
+    ctx.strokeStyle=bandFor(last.db).color; ctx.lineWidth=2; ctx.lineJoin="round";
+    ctx.stroke();
+    var grad=ctx.createLinearGradient(0,0,0,h);
+    grad.addColorStop(0,"rgba(63,208,138,.28)");
+    grad.addColorStop(1,"rgba(63,208,138,0)");
+    ctx.lineTo(xFor(last.t),h);
+    var first=null;
+    for(var j=0;j<hist.length;j++){ if(hist[j].t>=t0){ first=hist[j]; break; } }
+    if(!first) first=hist[0];
+    ctx.lineTo(xFor(first.t),h); ctx.closePath();
+    ctx.fillStyle=grad; ctx.fill();
+  }
+
+  // getUserMedia legacy fallback
+  if(navigator.mediaDevices===undefined) navigator.mediaDevices={};
+  if(navigator.mediaDevices.getUserMedia===undefined){
+    var legacy = navigator.getUserMedia||navigator.webkitGetUserMedia||navigator.mozGetUserMedia||navigator.msGetUserMedia;
+    if(legacy){
+      navigator.mediaDevices.getUserMedia=function(c){
+        return new Promise(function(res,rej){ legacy.call(navigator,c,res,rej); });
+      };
+    }
+  }
+
+  var ac, analyser, buf, stream, source, running=false, raf=0;
+  var disp=MIN_DB, smoothing="fast";
+  var sMin=Infinity, sMax=-Infinity, sPeak=-Infinity, sum=0, cnt=0;
+  var cal=100, lastT=0, lastHist=0;
+
+  function start(){
+    hideErr();
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      showErr("이 브라우저는 마이크 입력을 지원하지 않습니다. 최신 크롬/사파리/삼성인터넷 등에서 열어 주세요.");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false
+    }}).then(function(s){
+      stream=s;
+      var AC = window.AudioContext||window.webkitAudioContext;
+      if(!AC){ showErr("이 브라우저는 Web Audio를 지원하지 않습니다."); stream.getTracks().forEach(function(t){t.stop();}); return; }
+      ac = new AC();
+      if(ac.state==="suspended" && ac.resume) ac.resume();
+      source = ac.createMediaStreamSource(stream);
+      analyser = ac.createAnalyser();
+      analyser.fftSize=2048;
+      if("smoothingTimeConstant" in analyser) analyser.smoothingTimeConstant=0;
+      buf = new Uint8Array(analyser.fftSize);
+      source.connect(analyser);
+      running=true;
+      $("dot").className="dot on"; $("liveTxt").textContent="측정 중";
+      $("toggle").textContent="측정 정지"; $("toggle").className="btn-main stop";
+      lastT=nowMs(); lastHist=lastT;
+      loop();
+    }).catch(function(e){
+      var name = (e && (e.name||e.message)) || "오류";
+      showErr("마이크를 사용할 수 없습니다: "+name+
+        "<br>브라우저 권한 설정에서 마이크를 허용해 주세요. (HTTPS 또는 localhost 환경 필요)");
+    });
+  }
+
+  function stop(){
+    running=false; if(raf) cancelAnimationFrame(raf);
+    if(stream){ var ts=stream.getTracks(); for(var i=0;i<ts.length;i++) ts[i].stop(); }
+    if(ac){ try{ var p=ac.close(); if(p&&p.catch) p.catch(function(){}); }catch(e){} }
+    ac=analyser=stream=source=null;
+    $("dot").className="dot"; $("liveTxt").textContent="정지됨";
+    $("toggle").textContent="측정 시작"; $("toggle").className="btn-main";
+  }
+
+  function nowMs(){ return (window.performance && performance.now) ? performance.now() : new Date().getTime(); }
+
+  function loop(){
+    if(!running) return;
+    raf=requestAnimationFrame(loop);
+    var now=nowMs();
+    var dt=Math.min((now-lastT)/1000, 0.1); lastT=now;
+    analyser.getByteTimeDomainData(buf);
+    var sq=0, v;
+    for(var i=0;i<buf.length;i++){ v=(buf[i]-128)/128; sq+=v*v; }
+    var rms=Math.sqrt(sq/buf.length);
+    var dbfs = rms>1e-7 ? 20*log10(rms) : -120;
+    var db = clamp(dbfs + cal, MIN_DB, MAX_DB);
+    var tau = smoothing==="fast"?0.15:1.0;
+    var a = 1 - Math.exp(-dt/tau);
+    disp += (db-disp)*a;
+    if(db<sMin) sMin=db;
+    if(db>sMax) sMax=db;
+    if(db>sPeak) sPeak=db;
+    sum+=db; cnt++;
+    if(now-lastHist>=100){
+      hist.push({t:now, db:disp});
+      var cutoff=now-HIST_SECONDS*1000-500;
+      while(hist.length && hist[0].t<cutoff) hist.shift();
+      lastHist=now;
+    }
+    render(now);
+  }
+
+  function fmt(v){ return isFinite(v)? Math.round(v) : "—"; }
+
+  function render(now){
+    var d=disp;
+    $("val").textContent = fmt(d);
+    drawGauge(d);
+    drawHist(now||nowMs());
+    var b=bandFor(d);
+    var st=$("status");
+    st.textContent=b.label;
+    var ex=document.createElement("span"); ex.className="ex"; ex.textContent=b.ex;
+    st.appendChild(ex);
+    st.style.color=b.color;
+    st.style.background=rgba(b.color,0.16);
+    st.style.borderColor=rgba(b.color,0.35);
+    $("sMin").textContent=fmt(sMin);
+    $("sMax").textContent=fmt(sMax);
+    $("sPeak").textContent=fmt(sPeak);
+    $("sAvg").textContent=cnt?fmt(sum/cnt):"—";
+    for(var i=0;i<refDivs.length;i++){
+      var div=refDivs[i], lo=+div.getAttribute("data-lo"), hi=+div.getAttribute("data-hi");
+      if(d>=lo && d<hi){ if(div.className.indexOf("active")<0) div.className="row active"; }
+      else { if(div.className.indexOf("active")>=0) div.className="row"; }
+    }
+  }
+
+  function reset(){
+    sMin=Infinity; sMax=-Infinity; sPeak=-Infinity; sum=0; cnt=0; hist=[];
+    var ids=["sMin","sMax","sPeak","sAvg"];
+    for(var i=0;i<ids.length;i++) $(ids[i]).textContent="—";
+    if(!running){ disp=MIN_DB; $("val").textContent="—"; drawGauge(MIN_DB); drawHist(nowMs()); }
+  }
+
+  function showErr(html){ var e=$("err"); e.innerHTML=html; e.className="err show"; }
+  function hideErr(){ $("err").className="err"; }
+
+  $("toggle").addEventListener("click", function(){ running?stop():start(); });
+  $("reset").addEventListener("click", reset);
+  $("cal").addEventListener("input", function(e){ cal=+e.target.value; $("calVal").textContent=(cal>=0?"+":"")+cal+" dB"; });
+  $("speed").addEventListener("click", function(e){
+    var b=e.target; while(b && b.tagName!=="BUTTON") b=b.parentNode;
+    if(!b || b.getAttribute("data-v")===null) return;
+    smoothing=b.getAttribute("data-v");
+    var ch=$("speed").children;
+    for(var i=0;i<ch.length;i++) ch[i].className = (ch[i]===b)?"on":"";
+  });
+  window.addEventListener("resize", function(){ drawGauge(disp); drawHist(nowMs()); });
+
+  drawGauge(MIN_DB); drawHist(nowMs());
+})();
+</script>
+</body>
+</html>
